@@ -1,0 +1,62 @@
+#!/bin/bash 
+#============================basic setup===================
+#part 1 defaults
+iptables -F
+iptables -X
+iptables -Z
+iptables -P INPUT    DROP
+iptables -P OUTPUT   ACCEPT
+iptables -P FORWARD  ACCEPT
+
+
+#part 2  usual accept
+iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
+iptables -A INPUT -i lo -j ACCEPT
+iptables -A INPUT -p icmp -j ACCEPT
+
+#============== prerouting/postrouting==========================================
+#part 2.1 defaults
+iptables -t nat -F
+iptables -t nat -X
+iptables -t nat -Z
+iptables -t nat -P PREROUTING  ACCEPT
+iptables -t nat -P POSTROUTING ACCEPT
+iptables -t nat -P OUTPUT      ACCEPT
+#part 2.2 LAN SNAT
+iptables -t nat -A POSTROUTING -s 192.168.200.0/24 -o enp0s3 -j MASQUERADE
+#part2.3  DMZ SNAT/DNAT
+iptables -t nat -A POSTROUTING -s 192.168.100.0/24 -o enp0s3 -j MASQUERADE
+iptables -t nat -A PREROUTING -i enp0s3 -p tcp --dport 80 -j DNAT --to 192.168.100.10:80
+#part4 redirection
+iptables -t nat -A PREROUTING -p tcp --dport 2121 -j REDIRECT --to 22
+
+iptables-save -t nat >> /etc/sysconfig/iptables
+
+
+#part 3  whitelist black list
+iptables -A INPUT -s 10.30.30.0/24 -j REJECT --reject-with icmp-admin-prohibited
+iptables -A INPUT -i enp0s3 -s 192.168.1.10 -j ACCEPT
+iptables -A INPUT -i enp0s8 -s 192.168.200/24 -m state --state NEW -p tcp --dport 22 -j ACCEPT
+iptables -A INPUT -i enp0s9 -s 192.168.100/24 -m state --state NEW -p tcp --dport 22 -j ACCEPT
+
+#part4 allow usual serivice
+iptables -A INPUT -m state --state NEW -p tcp --dport 80 -j ACCEPT
+iptables -A INPUT -m state --state NEW -p tcp --dport 443 -j ACCEPT
+iptables -A INPUT -m state --state NEW -p tcp --dport 53 -j ACCEPT
+iptables -A INPUT -m state --state NEW -p udp --dport 53 -j ACCEPT
+
+
+#=======================DMZ setting ===============================
+#part 4.1 (internet)
+iptables -A FORWARD -i enp0s9 -o enp0s3 -m state --state ESTABLISHED,RELATED -j ACCEPT
+iptables -A FORWARD -i enp0s9 -o enp0s3 -p udp --dport 53 -j ACCEPT
+iptables -A FORWARD -i enp0s9 -o enp0s3 -p tcp --dport 53 -j ACCEPT
+iptables -A FORWARD -i enp0s9 -o enp0s3 -p tcp --dport 443 -j ACCEPT
+
+#part 4.2 (intranet)
+iptables -A FORWARD -i enp0s9 -o enp0s8 state --state ESTABLISHED,RELATED -j ACCEPT
+iptables -A FORWARD -i enp0s9 -o enp0s8 -j REJECT
+
+iptables-save > /etc/sysconfig/iptables
+
+

@@ -1,0 +1,77 @@
+#!/bin/bash
+
+# Part 0: 使用者輸入
+wanif=enp0s3
+wannet=192.168.1.0/24
+lanif=enp0s8
+lannet=192.168.200.0/24
+dmzif=enp0s9
+dmznet=192.168.100.0/24
+white_list="192.168.1.10"
+black_list="10.30.30.0/24,10.40.40.0/24"
+allow_tcp="22,53,5901-5910"
+allow_udp="53,67,123"
+
+# Part 1: 針對本機的防火牆設定
+# part 1.1： 清除所有規則
+nft flush ruleset
+
+# part 1.2： 建立本機的表格與與輸入的鏈
+nft add table inet mytable
+nft 'add chain inet mytable myinput { type filter hook input priority filter; policy drop; }'
+
+# part 1.2： 基礎防火牆規則，針對本機
+nft add rule inet mytable myinput ct state established,related accept:
+nft add rule inet mytable myinput meta l4proto icmp accept
+nft add rule inet mytable myinput iifname lo accept
+
+# part 1.3： 白名單/黑名單/特殊來源使用本機危險服務
+# part 1.3.1： 針對 WAN 界面 (enp1s0)
+if [ "${white_list}" != "" ]; then
+        nft add rule inet mytable myinput ip saddr { "${white_list}" } accept
+fi
+if [ "${black_list}" != "" ]; then
+        nft add rule inet mytable myinput ip saddr { "${black_list}" } reject
+fi
+if [ "${wannet}" != "" ]; then
+        nft add rule inet mytable myinput iifname ${wanif} ip saddr { "${wannet}" } tcp dport 22 accept
+fi
+
+# part 1.3.2： 針對 LAN 界面 (enp2s0)，放行 ssh, dns, dhcp, ntp, 5901-5910 等埠口與服務
+if [ "${lanif}" != "" ]; then
+        nft add rule inet mytable myinput iifname ${lanif} tcp dport { ${allow_tcp} } accept
+        nft add rule inet mytable myinput iifname ${lanif} udp dport { ${allow_udp} } accept
+fi
+
+# part 2: 開始處理 NAT 的部份
+# part 2.1: 建立表格與鏈
+nft add table inet mynat
+nft add chain inet mynat mysnat { type nat hook postrouting priority srcnat \; policy accept \; }
+nft add chain inet mynat mydnat { type nat hook prerouting priority dstnat \; policy accept \; }
+
+# part 2.2: 建立 SNAT 功能
+if [ "${lanif}" != "" ]; then
+        nft add rule inet mynat mysnat iifname ${lanif} oifname ${wanif} ip saddr ${lannet} masquerade
+fi
+if [ "${dmzif}" != "" ]; then
+        nft add rule inet mynat mysnat iifname ${dmzif} oifname ${wanif} ip saddr ${dmznet} masquerade
+fi
+
+# part 2.3: 建立 redirection 功能
+nft add rule inet mynat mydnat iifname ${wanif} tcp dport 2121 redirect to 22
+
+# part 2.4: 建立 DNAT 功能
+nft add rule inet mynat mydnat iifname ${wanif} tcp dport 80 dnat ip to 192.168.100.10
+
+# part 3: 處理 DMZ 功能
+nft add chain inet mytable myforward { type filter hook forward priority filter \; policy accept \; }
+nft add rule inet mytable myforward tcp flags syn tcp option maxseg size set rt mtu
+nft add rule inet mytable myforward iifname ${dmzif} oifname ${wanif} ct state established,related accept
+nft add rule inet mytable myforward iifname ${dmzif} oifname ${wanif} udp dport 53 accept
+nft add rule inet mytable myforward iifname ${dmzif} oifname ${wanif} tcp dport { 53, 80, 443 } accept
+nft add rule inet mytable myforward iifname ${dmzif} oifname ${wanif} reject
+nft add rule inet mytable myforward iifname ${dmzif} oifname ${lanif} ct state established,related accept
+nft add rule inet mytable myforward iifname ${dmzif} oifname ${lanif} reject
+# part final： 儲存規則
+echo "flush ruleset" > /etc/nftables/mynftables.nft
+nft list ruleset >> /etc/nftables/mynftables.nft

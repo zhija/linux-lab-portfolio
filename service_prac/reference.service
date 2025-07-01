@@ -1,0 +1,18 @@
+[Unit]
+#Description	服務描述，可寫中文
+#After	表示這個服務在誰之後啟動（不等於依賴）
+#Requires	表示這個服務依賴於其他單位，對方沒起它也會失敗
+#Wants	比 Requires 弱，只是建議會一起啟動
+
+[Service]
+#Type=	常見為 simple（預設）、forking、oneshot、notify
+#ExecStart=	啟動時執行的命令或腳本
+#ExecStop=	停止時要執行的指令（可省略）
+#Restart=	crash 或退出後是否重新啟動：常見 always、on-failure
+#User=	指定執行該服務的使用者（建議不要用 root 除非必要）
+#Group=	指定群組（可選）
+#WorkingDirectory=	設定工作目錄
+#Environment=	設定環境變數（可多行）
+#StandardOutput=	輸出方式，例如 journal, syslog, null
+#StandardError=	錯誤輸出方式，通常跟 StandardOutput 一樣
+#TimeoutStartSec=	啟動的最大等待秒數

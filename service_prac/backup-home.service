@@ -1,0 +1,6 @@
+[Unit]
+Description=backup_home.directory
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rsync -a /home/ /backup/home
